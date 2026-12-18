@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: ml_monthly_civilian_deaths
+    description: >
+      Série mensuelle complète (mois sans événement = 0) des victimes civiles par province,
+      pour les provinces les plus touchées. Entrée du modèle ARIMA_PLUS (macro train_arima_forecast).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [mois, province]
+    columns:
+      - name: victimes_civiles
+        data_tests: [not_null]

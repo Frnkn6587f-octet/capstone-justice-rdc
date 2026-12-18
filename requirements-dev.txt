@@ -1,0 +1,5 @@
+# Pour travailler en local et pour la CI : script d'ingestion + tests + dbt.
+-r orchestration/scripts/requirements.txt
+-r dbt/requirements.txt
+pytest>=8
+pyyaml>=6

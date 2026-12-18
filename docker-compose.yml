@@ -1,0 +1,80 @@
+# Services locaux du groupe Justice : Kestra (orchestrateur) et sa base Postgres.
+# Lancer :  make up   (ou : docker compose up -d --build)
+# Interface Kestra : http://localhost:8080  (identifiants : KESTRA_USER / KESTRA_PASSWORD du .env)
+#
+# Inspiré du docker-compose officiel de Kestra (https://github.com/kestra-io/kestra),
+# adapté : image avec Python + dbt, dépôt monté en lecture seule, clé du compte de service montée.
+
+name: justice-rdc
+
+volumes:
+  postgres-data:
+  kestra-data:
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: kestra
+      POSTGRES_USER: kestra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Renseignez POSTGRES_PASSWORD dans .env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  kestra:
+    build:
+      context: .
+      dockerfile: orchestration/Dockerfile
+      args:
+        KESTRA_VERSION: ${KESTRA_VERSION:-latest}
+    image: justice-kestra:local
+    restart: unless-stopped
+    stop_grace_period: 6m
+    # Charge les flows du dépôt au démarrage (orchestration/flows/*.yml)
+    command: server standalone --flow-path /opt/justice/flows --tenant main --no-tutorials
+    ports:
+      - "8080:8080"
+    volumes:
+      - kestra-data:/app/storage
+      - ./orchestration/flows:/opt/justice/flows:ro
+      - ./orchestration/scripts:/opt/justice/scripts:ro
+      - ./dbt:/opt/justice/dbt:ro
+      # Clé JSON du compte de service : elle reste sur votre machine, hors de Git
+      - ${GOOGLE_CREDENTIALS_FILE:-./secrets/gcp-sa-key.json}:/opt/justice/secrets/gcp-sa-key.json:ro
+    environment:
+      # Variables lisibles dans les flows sous la forme {{ envs.gcp_project_id }}, etc.
+      ENV_GCP_PROJECT_ID: ${GCP_PROJECT_ID:?Renseignez GCP_PROJECT_ID dans .env}
+      ENV_GCP_LOCATION: ${GCP_LOCATION:-EU}
+      ENV_GCS_BUCKET: ${GCS_BUCKET:?Renseignez GCS_BUCKET dans .env}
+      # Utilisée par les tâches BigQuery du plugin GCP de Kestra
+      GOOGLE_APPLICATION_CREDENTIALS: /opt/justice/secrets/gcp-sa-key.json
+      KESTRA_CONFIGURATION: |
+        datasources:
+          postgres:
+            url: jdbc:postgresql://postgres:5432/kestra
+            driverClassName: org.postgresql.Driver
+            username: kestra
+            password: ${POSTGRES_PASSWORD}
+        kestra:
+          server:
+            basic-auth:
+              username: ${KESTRA_USER:?Renseignez KESTRA_USER dans .env}
+              password: ${KESTRA_PASSWORD:?Renseignez KESTRA_PASSWORD dans .env}
+          repository:
+            type: postgres
+          storage:
+            type: local
+            local:
+              base-path: /app/storage
+          queue:
+            type: postgres
+          url: http://localhost:8080/
+    depends_on:
+      postgres:
+        condition: service_healthy

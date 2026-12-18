@@ -1,0 +1,91 @@
+id: transform_dbt
+namespace: justice.rdc
+description: |
+  Transformations dbt sur BigQuery (dossier dbt/ du dépôt) :
+  dbt deps -> dbt build (staging, étoile, marts + tous les tests) -> BigQuery ML -> documentation.
+  Appelé à la fin de ingest_ucdp_ged ; peut aussi être lancé seul.
+
+labels:
+  projet: capstone-justice
+  couche: transformation
+
+concurrency:
+  limit: 1
+  behavior: QUEUE
+
+inputs:
+  - id: run_ml
+    type: BOOL
+    defaults: true
+    description: Entraîner le modèle de prévision BigQuery ML (bonus) après dbt build.
+
+tasks:
+  - id: dbt
+    type: io.kestra.plugin.core.flow.WorkingDirectory
+    tasks:
+      - id: copy_project
+        type: io.kestra.plugin.scripts.shell.Commands
+        description: Copie le projet dbt dans un dossier de travail propre à cette exécution.
+        taskRunner:
+          type: io.kestra.plugin.core.runner.Process
+        commands:
+          - cp -r /opt/justice/dbt ./dbt
+          - cp dbt/profiles.yml.example dbt/profiles.yml
+          - rm -rf dbt/target dbt/dbt_packages dbt/logs
+
+      - id: dbt_deps
+        type: io.kestra.plugin.scripts.shell.Commands
+        taskRunner:
+          type: io.kestra.plugin.core.runner.Process
+        retry:
+          type: exponential
+          interval: PT30S
+          maxInterval: PT5M
+          maxAttempts: 3
+        env: &dbt_env
+          DBT_TARGET: prod
+          DBT_PROFILES_DIR: "."
+          GOOGLE_APPLICATION_CREDENTIALS: /opt/justice/secrets/gcp-sa-key.json
+          GCP_PROJECT_ID: "{{ envs.gcp_project_id }}"
+          GCP_LOCATION: "{{ envs.gcp_location }}"
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+        commands:
+          - cd dbt && dbt deps
+
+      - id: dbt_build
+        type: io.kestra.plugin.scripts.shell.Commands
+        description: Construit tous les modèles et lance tous les tests ; s'arrête au premier test en échec.
+        taskRunner:
+          type: io.kestra.plugin.core.runner.Process
+        timeout: PT1H
+        retry:
+          type: constant
+          interval: PT1M
+          maxAttempts: 2
+        env: *dbt_env
+        outputFiles:
+          - dbt/target/run_results.json
+        commands:
+          - cd dbt && dbt build --target prod
+
+      - id: bigquery_ml
+        type: io.kestra.plugin.scripts.shell.Commands
+        description: Bonus BigQuery ML (ARIMA_PLUS) - prévision des victimes civiles sur 6 mois.
+        runIf: "{{ inputs.run_ml }}"
+        taskRunner:
+          type: io.kestra.plugin.core.runner.Process
+        env: *dbt_env
+        commands:
+          - cd dbt && dbt run-operation train_arima_forecast --target prod
+
+      - id: dbt_docs
+        type: io.kestra.plugin.scripts.shell.Commands
+        description: Documentation et lineage en une page HTML (téléchargeable dans l'onglet Outputs).
+        allowFailure: true
+        taskRunner:
+          type: io.kestra.plugin.core.runner.Process
+        env: *dbt_env
+        outputFiles:
+          - dbt/target/static_index.html
+        commands:
+          - cd dbt && dbt docs generate --static --target prod

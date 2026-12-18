@@ -1,0 +1,4 @@
+type_of_violence,libelle_court,libelle,description
+1,Étatique,Violence étatique,Conflit armé où au moins une des parties est le gouvernement d'un État
+2,Non étatique,Violence non étatique,Affrontement entre deux groupes armés organisés dont aucun n'est un État
+3,Unilatérale,Violence unilatérale contre les civils,Usage délibéré de la force armée par un État ou un groupe organisé contre des civils

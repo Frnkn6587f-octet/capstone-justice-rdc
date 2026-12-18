@@ -1,0 +1,46 @@
+# Projet dbt du groupe Justice (capstone Big Data, UPC 2026).
+# Couches : raw (table brute UCDP GED chargée par Kestra) -> staging (nettoyage) -> marts (étoile + tables du dashboard).
+name: justice_rdc
+version: "1.0.0"
+config-version: 2
+profile: justice_rdc
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+analysis-paths: ["analyses"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+# Paramètres modifiables sans toucher au SQL (ex. : dbt build --vars '{country_id: 490}')
+vars:
+  country_id: 490                      # code Gleditsch-Ward de la RDC dans UCDP GED
+  raw_dataset: raw                     # dataset BigQuery de la table brute
+  raw_table: ged_events                # nom de la table brute
+  dedupe_order_by: "ingested_at desc"  # en cas de doublon sur id, on garde la ligne ingérée en dernier (colonne _ingested_at)
+  date_spine_start: "1989-01-01"       # début du calendrier dim_date (début de UCDP GED)
+  date_spine_end: "2027-12-31"         # fin du calendrier dim_date (laisse de la place pour les prévisions)
+  recurrence_window_months: 12         # fenêtre du KPI de récurrence
+  recurrence_threshold_months: 6       # territoire « récurrent » si actif au moins 6 mois sur 12
+  ml_train_start: "2010-01-01"         # début de l'historique utilisé par BigQuery ML
+  ml_top_provinces: 6                  # nombre de provinces prévues (les plus touchées depuis ml_train_start)
+  ml_horizon_months: 6                 # horizon de prévision
+
+models:
+  justice_rdc:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+    ml:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  justice_rdc:
+    +schema: staging

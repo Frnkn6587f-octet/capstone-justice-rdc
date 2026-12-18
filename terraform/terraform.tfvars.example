@@ -1,0 +1,8 @@
+# Copier en terraform.tfvars (ce fichier-là n'est PAS commité : il contient vos adresses).
+# Le Makefile passe déjà project_id, location et bucket_name depuis .env ;
+# ici, on ne met que ce qui n'est pas dans .env.
+
+team_members = [
+  # "user:prenom.nom@gmail.com",
+  # "user:autre.membre@gmail.com",
+]

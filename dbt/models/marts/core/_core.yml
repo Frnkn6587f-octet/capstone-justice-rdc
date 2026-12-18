@@ -1,0 +1,112 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: "Calendrier : une ligne = un jour."
+    columns:
+      - name: date_key
+        description: "Clé AAAAMMJJ (ex. 20240315)."
+        data_tests: [unique, not_null]
+      - name: date_jour
+        data_tests: [unique, not_null]
+      - name: mois
+        description: "Premier jour du mois, axe temporel mensuel."
+
+  - name: dim_location
+    description: "Lieux géocodés par UCDP : une ligne = un lieu."
+    columns:
+      - name: location_key
+        data_tests: [unique, not_null]
+      - name: province
+        description: "adm_1 nettoyé (ex. Nord-Kivu, Ituri, Sud-Kivu)."
+      - name: territoire
+        description: "adm_2 nettoyé (ex. Beni, Djugu). Vide quand UCDP ne connaît que la province."
+      - name: where_prec
+        description: "Précision du géocodage (1 à 7)."
+
+  - name: dim_actor
+    description: "Acteurs UCDP : une ligne = un acteur (État, groupe armé ou civils)."
+    columns:
+      - name: actor_key
+        data_tests: [unique, not_null]
+      - name: ucdp_actor_id
+        description: "Identifiant UCDP stable de l'acteur (side_a_new_id / side_b_new_id)."
+        data_tests: [unique, not_null]
+      - name: type_acteur
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['État', 'Groupe armé non étatique', 'Civils']
+
+  - name: dim_violence_type
+    description: "Types de violence UCDP : 1 étatique, 2 non étatique, 3 unilatérale."
+    columns:
+      - name: violence_type_key
+        data_tests: [unique, not_null]
+      - name: type_of_violence
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3]
+                quote: false
+
+  - name: fact_violence_events
+    description: >
+      Table de faits, grain = un événement de violence en RDC.
+      Partitionnée par mois sur date_start, clusterisée sur province, type_of_violence, side_a.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: location_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_key
+      - name: actor_a_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_actor')
+                field: actor_key
+      - name: actor_b_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_actor')
+                field: actor_key
+      - name: violence_type_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_violence_type')
+                field: violence_type_key
+      - name: type_of_violence
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3]
+                quote: false
+      - name: date_start
+        data_tests: [not_null]
+      - name: deaths_civilians
+        description: "Meilleure estimation des morts civils."
+      - name: best
+        description: "Meilleure estimation du bilan total (= deaths_a + deaths_b + deaths_civilians + deaths_unknown)."
+      - name: low
+        description: "Estimation basse du bilan."
+      - name: high
+        description: "Estimation haute du bilan."

@@ -1,0 +1,22 @@
+version: 2
+
+sources:
+  - name: ucdp
+    description: >
+      Table brute UCDP Georeferenced Event Dataset (GED), Université d'Uppsala.
+      Chargée par le flow Kestra (script d'ingestion de David) depuis le Parquet du Data Lake GCS.
+      Une ligne = un événement de violence organisée ayant fait au moins un mort, dans le monde entier.
+    schema: "{{ var('raw_dataset') if target.type == 'bigquery' else 'main' }}"
+    tables:
+      - name: ged_events
+        identifier: "{{ var('raw_table') }}"
+        description: "Tous les événements GED (monde). Le filtre RDC est fait dans stg_ged_events."
+        # Uniquement pour la cible locale DuckDB : lit l'échantillon fictif. BigQuery ignore ce réglage.
+        config:
+          meta:
+            external_location: "sample_data/ged_events_sample.csv"
+        columns:
+          - name: id
+            description: "Identifiant unique et stable de l'événement (UCDP)."
+            data_tests:
+              - not_null

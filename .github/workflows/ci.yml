@@ -1,0 +1,62 @@
+# Intégration continue : à chaque push et pull request, on vérifie que rien n'est cassé.
+# Aucun secret n'est utilisé : tout tourne sans compte Google Cloud.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    name: Tests pytest (ingestion + flows Kestra)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r orchestration/scripts/requirements.txt pytest pyyaml
+      - run: python -m pytest
+
+  terraform:
+    name: Terraform fmt et validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=terraform fmt -check -recursive
+      - run: terraform -chdir=terraform init -backend=false -input=false
+      - run: terraform -chdir=terraform validate
+
+  dbt:
+    name: dbt parse + build sur l'échantillon (DuckDB)
+    runs-on: ubuntu-latest
+    env:
+      GCP_PROJECT_ID: ci-sans-projet
+      DBT_PROFILES_DIR: .
+    defaults:
+      run:
+        working-directory: dbt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: cp profiles.yml.example profiles.yml
+      - run: dbt deps
+      - name: dbt parse (cible BigQuery, sans connexion)
+        run: dbt parse --target dev
+      - name: dbt build sur les 96 lignes fictives
+        run: dbt build --target local
+
+  docker:
+    name: docker compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fichier .env factice (valeurs de test, aucun secret)
+        run: |
+          cp .env.example .env
+          sed -i 's/^GCP_PROJECT_ID=$/GCP_PROJECT_ID=ci/; s/^GCS_BUCKET=$/GCS_BUCKET=ci/; s/^KESTRA_USER=$/KESTRA_USER=ci@example.com/; s/^KESTRA_PASSWORD=$/KESTRA_PASSWORD=Ci123456/; s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=ci/' .env
+      - run: docker compose config --quiet

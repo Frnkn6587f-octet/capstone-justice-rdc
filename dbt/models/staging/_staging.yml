@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: stg_ged_events
+    description: >
+      Événements UCDP GED en RDC (country_id = 490), typés, dédoublonnés sur id,
+      avec indicateurs de précision et clés de substitution. Une ligne = un événement.
+    columns:
+      - name: event_id
+        description: "Identifiant UCDP de l'événement (colonne id)."
+        data_tests: [unique, not_null]
+      - name: type_of_violence
+        description: "1 = étatique, 2 = non étatique, 3 = unilatérale contre les civils."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3]
+                quote: false
+      - name: date_start
+        description: "Date la plus ancienne possible de l'événement."
+        data_tests: [not_null]
+      - name: date_prec
+        description: "Précision de la date (1 = jour exact ... 5 = dans l'année)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5]
+                quote: false
+      - name: where_prec
+        description: "Précision du lieu (1 = lieu exact ... 4 = province seulement ... 7 = eaux internationales)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7]
+                quote: false
+      - name: latitude
+        description: "Latitude WGS 84. Contrôle de vraisemblance : la RDC est entre -14 et +6."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -14
+                max_value: 6
+              config:
+                severity: warn
+      - name: longitude
+        description: "Longitude WGS 84. Contrôle de vraisemblance : la RDC est entre 12 et 32."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 12
+                max_value: 32
+              config:
+                severity: warn
+      - name: date_precise
+        description: "Vrai si le jour exact est connu (date_prec = 1)."
+      - name: lieu_precis
+        description: "Vrai si le lieu est connu au moins au niveau du territoire (where_prec <= 3)."
+      - name: est_incertain
+        description: "Vrai si date_prec > 1 ou where_prec >= 4 (numérateur du taux d'incertitude)."

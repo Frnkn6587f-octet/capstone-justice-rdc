@@ -1,0 +1,68 @@
+version: 2
+
+models:
+  - name: mart_monthly_province
+    description: >
+      Pour le dashboard : un mois x une province x un type de violence.
+      KPI : victimes civiles par mois et par province ; part des violences unilatérales
+      = SUM(nb_evenements_unilateraux) / SUM(nb_evenements) ; taux d'incertitude
+      = SUM(nb_evenements_incertains) / SUM(nb_evenements).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [mois, province, type_of_violence]
+    columns:
+      - name: mois
+        description: "Premier jour du mois."
+        data_tests: [not_null]
+      - name: province
+        data_tests: [not_null]
+      - name: nb_evenements
+        description: "Nombre d'événements (dénominateur des deux taux)."
+      - name: nb_evenements_unilateraux
+        description: "Événements de type 3 (numérateur de la part des violences unilatérales)."
+      - name: nb_evenements_incertains
+        description: "Événements avec date_prec > 1 ou where_prec >= 4 (numérateur du taux d'incertitude)."
+      - name: victimes_civiles
+        description: "Somme de deaths_civilians."
+
+  - name: mart_actor_ranking
+    description: >
+      Pour le dashboard : un mois x une province x un acteur (side_a) x un type de violence.
+      KPI acteurs les plus meurtriers : filtrer type_of_violence = 3, sommer victimes_civiles, garder le top 10.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [mois, province, actor_key, type_of_violence]
+    columns:
+      - name: acteur
+        description: "Nom UCDP de l'acteur (side_a)."
+        data_tests: [not_null]
+      - name: rang_global_unilateral
+        description: "Rang de l'acteur sur toute la période (victimes civiles de type 3). Vide si l'acteur n'a aucun événement de type 3."
+
+  - name: mart_territory_recurrence
+    description: >
+      Pour le dashboard et la priorisation des audiences foraines : un territoire.
+      KPI récurrence = mois avec au moins 1 événement sur les 12 derniers mois / 12.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [province, territoire]
+    columns:
+      - name: territoire
+        data_tests: [not_null]
+      - name: nb_mois_actifs_12m
+        description: "Mois (sur 12) avec au moins un événement."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 12
+      - name: taux_recurrence_12m_pct
+        description: "nb_mois_actifs_12m / 12 x 100."
+      - name: est_zone_recurrente
+        description: "Vrai si le territoire a été actif au moins 6 mois sur les 12 derniers."
+      - name: rang_priorite
+        description: "1 = territoire à prioriser en premier."
+        data_tests: [unique, not_null]

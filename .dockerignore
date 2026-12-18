@@ -1,0 +1,4 @@
+# On n'envoie au build Docker que ce dont l'image a besoin (les fichiers requirements).
+*
+!orchestration/scripts/requirements.txt
+!dbt/requirements.txt

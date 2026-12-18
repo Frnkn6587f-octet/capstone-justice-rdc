@@ -1,0 +1,39 @@
+# Copier ce fichier en profiles.yml (jamais commité : il est dans .gitignore),
+# ou le laisser ici et lancer dbt avec : dbt build --profiles-dir .
+# Aucune valeur secrète ici : tout vient des variables d'environnement (voir .env.example à la racine).
+justice_rdc:
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
+  outputs:
+
+    # dev : votre propre compte Google (après « gcloud auth application-default login »)
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_ID') }}"
+      dataset: staging                       # dataset par défaut ; les modèles choisissent staging ou marts
+      location: "{{ env_var('GCP_LOCATION', 'EU') }}"   # doit être la région des datasets créés par Terraform
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 600
+      job_retries: 1
+      maximum_bytes_billed: 10000000000      # garde-fou : une requête ne peut pas facturer plus de 10 Go
+
+    # prod : compte de service utilisé par Kestra (clé JSON hors du dépôt)
+    prod:
+      type: bigquery
+      method: service-account
+      keyfile: "{{ env_var('GOOGLE_APPLICATION_CREDENTIALS') }}"
+      project: "{{ env_var('GCP_PROJECT_ID') }}"
+      dataset: staging
+      location: "{{ env_var('GCP_LOCATION', 'EU') }}"
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 600
+      job_retries: 1
+      maximum_bytes_billed: 10000000000
+
+    # local : DuckDB sur l'échantillon fictif sample_data/ (tests sans cloud, utile pour la CI)
+    local:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'justice_local.duckdb') }}"
+      threads: 1

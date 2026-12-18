@@ -1,0 +1,8 @@
+version: 2
+
+seeds:
+  - name: violence_types
+    description: "Les 3 types de violence du codebook UCDP GED (fichier seed versionné dans Git)."
+    columns:
+      - name: type_of_violence
+        data_tests: [unique, not_null]

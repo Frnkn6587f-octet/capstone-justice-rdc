@@ -1,0 +1,5 @@
+# On reste sur dbt Core v1 (le plan du groupe et le cours utilisent dbt Core + dbt-bigquery).
+dbt-core>=1.12,<2.0
+dbt-bigquery>=1.12,<2.0
+# Facultatif : pour lancer les tests sur l'échantillon local sans BigQuery (et pour la CI).
+dbt-duckdb>=1.12,<2.0

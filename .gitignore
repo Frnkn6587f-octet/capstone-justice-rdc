@@ -1,0 +1,40 @@
+# Secrets : ne JAMAIS les commiter
+.env
+*.json
+secrets/
+*.pem
+*.p12
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+.terraform.tfstate.lock.info
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# dbt
+target/
+dbt_packages/
+logs/
+dbt/profiles.yml
+*.duckdb
+*.duckdb.wal
+
+# Données produites en local par le script d'ingestion
+data/
+
+# Système
+.DS_Store
+
+# Données téléchargées à la main
+*.zip
+*.csv.gz

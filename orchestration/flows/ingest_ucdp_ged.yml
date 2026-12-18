@@ -1,0 +1,126 @@
+id: ingest_ucdp_ged
+namespace: justice.rdc
+description: |
+  Pipeline complet du groupe Justice (de bout en bout, une seule exécution) :
+  1. ingestion : téléchargement UCDP GED, contrôles qualité, Parquet -> GCS (couche Bronze) ;
+  2. chargement : Parquet de GCS -> table BigQuery raw.ged_events (remplacée à chaque fois) ;
+  3. contrôle : aucun doublon d'id dans la table brute ;
+  4. transformation : appel du flow transform_dbt (dbt deps, dbt build, BigQuery ML).
+
+  Idempotence : une même version écrit toujours au même chemin GCS et remplace la table
+  (WRITE_TRUNCATE). Relancer deux fois ne crée aucun doublon.
+  Résilience : chaque étape réseau a 3 tentatives avec un délai croissant.
+
+labels:
+  projet: capstone-justice
+  couche: ingestion
+
+# Deux exécutions en même temps écriraient au même endroit : on les met en file d'attente.
+concurrency:
+  limit: 1
+  behavior: QUEUE
+
+inputs:
+  - id: ged_version
+    type: STRING
+    defaults: "26.1"
+    description: Version UCDP GED (26.1 = annuelle 1989-2025 ; 26.0.10 = version Candidate mensuelle).
+  - id: source_url
+    type: STRING
+    required: false
+    description: URL du fichier si on ne veut pas l'URL officielle construite depuis la version.
+  - id: run_dbt
+    type: BOOL
+    defaults: true
+    description: Lancer les transformations dbt après le chargement.
+
+variables:
+  project: "{{ envs.gcp_project_id }}"
+  location: "{{ envs.gcp_location }}"
+  bucket: "{{ envs.gcs_bucket }}"
+  credentials: /opt/justice/secrets/gcp-sa-key.json
+  gcs_uri: "gs://{{ envs.gcs_bucket }}/bronze/ucdp_ged/version={{ inputs.ged_version }}/ged_events.parquet"
+  raw_table: "{{ envs.gcp_project_id }}.raw.ged_events"
+
+tasks:
+  - id: ingest_to_lake
+    type: io.kestra.plugin.scripts.shell.Commands
+    description: Script Python de David (orchestration/scripts/ingest_ged.py).
+    taskRunner:
+      type: io.kestra.plugin.core.runner.Process
+    timeout: PT1H
+    retry:
+      type: exponential
+      interval: PT1M
+      maxInterval: PT10M
+      maxAttempts: 3
+    env:
+      GOOGLE_APPLICATION_CREDENTIALS: "{{ vars.credentials }}"
+      GCP_PROJECT_ID: "{{ render(vars.project) }}"
+      GCS_BUCKET: "{{ render(vars.bucket) }}"
+      GED_VERSION: "{{ inputs.ged_version }}"
+      GED_SOURCE_URL: "{{ inputs.source_url ?? '' }}"
+    outputFiles:
+      - "version={{ inputs.ged_version }}/quality_report.json"
+    commands:
+      - python /opt/justice/scripts/ingest_ged.py --output-dir .
+
+  - id: load_raw_table
+    type: io.kestra.plugin.gcp.bigquery.LoadFromGcs
+    description: Charge le Parquet du Data Lake dans raw.ged_events en remplaçant la table.
+    projectId: "{{ render(vars.project) }}"
+    location: "{{ render(vars.location) }}"
+    from:
+      - "{{ render(vars.gcs_uri) }}"
+    destinationTable: "{{ render(vars.raw_table) }}"
+    format: PARQUET
+    writeDisposition: WRITE_TRUNCATE
+    createDisposition: CREATE_IF_NEEDED
+    retry:
+      type: exponential
+      interval: PT30S
+      maxInterval: PT5M
+      maxAttempts: 3
+
+  - id: check_raw_table
+    type: io.kestra.plugin.gcp.bigquery.Query
+    description: "Contrôle d'idempotence : autant de lignes que d'identifiants distincts."
+    projectId: "{{ render(vars.project) }}"
+    location: "{{ render(vars.location) }}"
+    fetchType: FETCH_ONE
+    sql: |
+      select
+        count(*) as nb_lignes,
+        count(distinct id) as nb_ids,
+        max(_ged_version) as version
+      from `{{ render(vars.raw_table) }}`
+
+  - id: fail_if_duplicates
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.check_raw_table.row.nb_lignes != outputs.check_raw_table.row.nb_ids }}"
+    then:
+      - id: duplicates_found
+        type: io.kestra.plugin.core.execution.Fail
+        errorMessage: "Doublons dans raw.ged_events : {{ outputs.check_raw_table.row.nb_lignes }} lignes pour {{ outputs.check_raw_table.row.nb_ids }} ids."
+
+  - id: log_summary
+    type: io.kestra.plugin.core.log.Log
+    message: >
+      Version {{ inputs.ged_version }} : {{ outputs.ingest_to_lake.vars.rows_written }} lignes publiées,
+      {{ outputs.ingest_to_lake.vars.rows_rejected }} rejetées, table brute = {{ outputs.check_raw_table.row.nb_lignes }} lignes.
+
+  - id: transform
+    type: io.kestra.plugin.core.flow.Subflow
+    description: dbt deps + dbt build (modèles et tests) + BigQuery ML.
+    runIf: "{{ inputs.run_dbt }}"
+    namespace: justice.rdc
+    flowId: transform_dbt
+    wait: true
+    transmitFailed: true
+
+triggers:
+  - id: monthly
+    type: io.kestra.plugin.core.trigger.Schedule
+    description: Le 1er de chaque mois à 6h (heure de Kinshasa).
+    cron: "0 6 1 * *"
+    timezone: Africa/Kinshasa
